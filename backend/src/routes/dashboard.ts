@@ -522,6 +522,7 @@ router.post('/:dashboardId/share', async (req: AuthRequest, res: Response) => {
 });
 
 // Get shared dashboard (public endpoint would need to be added)
+// MEOW: Should it be truely public? No auth?
 router.get('/shared/:dashboardId', async (req: AuthRequest, res: Response) => {
   try {
     const { dashboardId } = req.params;
@@ -538,6 +539,11 @@ router.get('/shared/:dashboardId', async (req: AuthRequest, res: Response) => {
 
     if (!dashboard) {
       return res.status(404).json({ error: 'Dashboard not found or not public' });
+    }
+
+    // MEOW: Prevent data leakage between tenants
+    if (dashboard.organizationId !== req.user?.organizationId) {
+      return res.status(403).json({ error: 'Access denied' });
     }
 
     res.json(dashboard);
