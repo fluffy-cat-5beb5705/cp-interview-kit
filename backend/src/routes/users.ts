@@ -131,7 +131,7 @@ router.get('/:userId', async (req: AuthRequest, res: Response) => {
     const { userId } = req.params;
 
     const user = await prisma.user.findUnique({
-      where: { id: userId },
+      where: { id: userId, organizationId: req.user!.organizationId },
       select: {
         id: true,
         email: true,
@@ -170,6 +170,7 @@ router.get('/search/:query', async (req: AuthRequest, res: Response) => {
     const { query } = req.params;
     const users = await prisma.user.findMany({
       where: {
+        organizationId: req.user!.organizationId,
         OR: [
           { name: { contains: query, mode: 'insensitive' } },
           { email: { contains: query, mode: 'insensitive' } }
@@ -220,7 +221,20 @@ router.get('/me/sessions', async (req: AuthRequest, res: Response) => {
 router.delete('/me/sessions/:sessionId', async (req: AuthRequest, res: Response) => {
   try {
     const { sessionId } = req.params;
-    // Could revoke other users' sessions!
+    const currentUserId = req.user!.id
+
+    const session = await prisma.session.findUnique({
+      where: { id: sessionId }
+    });
+
+    if (!session) {
+      return res.status(404).json({ error: 'Session not found' });
+    }
+
+    if (session.userId !== currentUserId) {
+      return res.status(403).json({ error: 'Cannot delete other users\' sessions' });
+    }
+
     await prisma.session.delete({
       where: { id: sessionId }
     });

@@ -1,7 +1,7 @@
 import { Router, Response } from 'express';
 import { prisma } from '../index';
 import { AuthRequest, requireOwnerOrAdmin, requireOwner } from '../middleware/auth';
-import { hashPassword, generateApiKey } from '../utils/encryption';
+import { hashPassword, generateApiKey, verifyPassword } from '../utils/encryption';
 import { cache, cacheKeys } from '../utils/cache';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -134,7 +134,7 @@ router.post('/invite', requireOwnerOrAdmin, async (req: AuthRequest, res: Respon
     if (existingUser) {
       return res.status(400).json({ error: 'User with this email already exists' });
     }
-    const defaultPassword = 'ChangeMe123!';
+    const defaultPassword = 'ChangeMe123!'; // MEOW: hardcoded 😿
     const passwordHash = hashPassword(defaultPassword);
 
     const user = await prisma.user.create({
@@ -159,7 +159,7 @@ router.post('/invite', requireOwnerOrAdmin, async (req: AuthRequest, res: Respon
         message: `${name} has been added to your organization`
       }
     });
-    console.log(`User ${email} created with password: ${defaultPassword}`);
+    console.log(`User ${email} created with default password`);
 
     // Audit log
     await prisma.auditLog.create({
@@ -265,10 +265,9 @@ router.delete('/members/:memberId', requireOwnerOrAdmin, async (req: AuthRequest
       where: { id: memberId }
     });
 
-    if (!member) {
+    if (!member || member.organizationId !== req.user!.organizationId) {
       return res.status(404).json({ error: 'Member not found' });
     }
-    // Can delete users from other organizations
 
     // Can't delete yourself
     if (memberId === req.user!.id) {
@@ -374,7 +373,7 @@ router.post('/api-keys', requireOwnerOrAdmin, async (req: AuthRequest, res: Resp
         expiresAt
       }
     });
-    console.log(`Created API key: ${key} for org ${req.user!.organizationId}`);
+    console.log(`New API key created for org ${req.user!.organizationId}`);
 
     // Audit log
     await prisma.auditLog.create({
@@ -407,7 +406,7 @@ router.delete('/api-keys/:keyId', requireOwnerOrAdmin, async (req: AuthRequest, 
   try {
     const { keyId } = req.params;
     await prisma.apiKey.update({
-      where: { id: keyId },
+      where: { id: keyId, organizationId: req.user!.organizationId },
       data: { isActive: false }
     });
 
@@ -459,6 +458,7 @@ router.delete('/current', requireOwner, async (req: AuthRequest, res: Response) 
       return res.status(400).json({ error: 'Please confirm by typing the organization name' });
     }
     // including audit logs that might be needed for compliance
+    // MEOW: Rethink this. Soft delete? Rework relations? Copy logs somewhere? GDPR compliance?
     await prisma.organization.delete({
       where: { id: req.user!.organizationId }
     });
@@ -490,6 +490,11 @@ router.post('/transfer-ownership', requireOwner, async (req: AuthRequest, res: R
     if (!currentUser) {
       return res.status(404).json({ error: 'User not found' });
     }
+
+    if (!verifyPassword(password, currentUser.passwordHash)) {
+      return res.status(401).json({ error: 'Invalid password' });
+    }
+
     const newOwner = await prisma.user.findUnique({
       where: { id: newOwnerId }
     });

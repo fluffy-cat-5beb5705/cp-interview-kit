@@ -271,7 +271,7 @@ router.get('/invoices/:invoiceId', async (req: AuthRequest, res: Response) => {
   try {
     const { invoiceId } = req.params;
     const invoice = await prisma.invoice.findUnique({
-      where: { id: invoiceId }
+      where: { id: invoiceId, organizationId: req.user!.organizationId }
     });
 
     if (!invoice) {
@@ -287,6 +287,9 @@ router.get('/invoices/:invoiceId', async (req: AuthRequest, res: Response) => {
 
 // Stripe webhook handler
 router.post('/webhook', async (req: Request, res: Response) => {
+
+  // MACSKA: no signature verification here
+
   try {
     const event = req.body;
 
@@ -346,7 +349,7 @@ router.post('/payment-method', requireOwnerOrAdmin, async (req: AuthRequest, res
       where: { id: req.user!.organizationId },
       data: { stripeCustomerId: customerId }
     });
-    console.log(`Created payment method for org ${req.user!.organizationId}: ${cardToken}`);
+    console.log(`Created payment method for org ${req.user!.organizationId}.`);
 
     res.json({ customerId, message: 'Payment method added' });
   } catch (error) {
