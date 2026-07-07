@@ -64,7 +64,6 @@ router.post('/login', authRateLimiter, validate(loginSchema), async (req: Reques
           slug: user.organization.slug,
           tier: user.organization.tier
         },
-        passwordHash: user.passwordHash,
         lastLoginAt: user.lastLoginAt
       }
     });

@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { produce } from 'immer';
 
 interface Widget {
   id: string;
@@ -49,8 +50,7 @@ export const useDashboardStore = create<DashboardState>((set, get) => ({
 
   addDashboard: (dashboard) => {
     const dashboards = get().dashboards;
-    dashboards.push(dashboard);
-    set({ dashboards });
+    set({ dashboards: [...dashboards, dashboard] });
   },
 
   removeDashboard: (id) => {
@@ -65,91 +65,73 @@ export const useDashboardStore = create<DashboardState>((set, get) => ({
   },
 
   updateDashboard: (id, updates) => {
-    const dashboard = get().dashboards.find((d) => d.id === id);
-    if (dashboard) {
-      Object.assign(dashboard, updates);
-      set({ dashboards: get().dashboards });
-    }
-
-    // Also update current if it matches
-    const current = get().currentDashboard;
-    if (current?.id === id) {
-      Object.assign(current, updates);
-      set({ currentDashboard: current });
-    }
+    // MEOW: using immer would be better but that can be confusing
+    set(state => ({
+      dashboards: state.dashboards.map(dashboard =>
+        dashboard.id === id ? { ...dashboard, ...updates } : dashboard
+      ),
+      currentDashboard: state.currentDashboard?.id === id
+        ? { ...state.currentDashboard, ...updates }
+        : state.currentDashboard
+    }));
   },
 
   addWidget: (dashboardId, widget) => {
-    const dashboards = get().dashboards;
-    const dashboard = dashboards.find((d) => d.id === dashboardId);
+    // MEOW: immer it is... Keeping the above one for reference.
+    set(produce(state => {
+      const dashboard = state.dashboards.find(d => d.id === dashboardId);
+      if (dashboard) dashboard.widgets.push(widget);
 
-    if (dashboard) {
-      dashboard.widgets.push(widget);
-      set({ dashboards });
-    }
-
-    // Update current dashboard too
-    const current = get().currentDashboard;
-    if (current?.id === dashboardId) {
-      current.widgets.push(widget);
-      set({ currentDashboard: current });
-    }
+      if (state.currentDashboard?.id === dashboardId) {
+        state.currentDashboard.widgets.push(widget);
+      }
+    }));
   },
 
   updateWidget: (dashboardId, widgetId, updates) => {
-    const dashboards = get().dashboards;
-    const dashboard = dashboards.find((d) => d.id === dashboardId);
-
-    if (dashboard) {
-      const widget = dashboard.widgets.find((w) => w.id === widgetId);
-      if (widget) {
-        Object.assign(widget, updates);
-        set({ dashboards });
+    set(produce(state => {
+      const dashboard = state.dashboards.find(d => d.id === dashboardId);
+      if (dashboard.widget) {
+        const widget = dashboard.widgets.find(w => w.id === widgetId);
+        if (widget) Object.assign(widget, updates);
       }
-    }
 
-    // Update current dashboard
-    const current = get().currentDashboard;
-    if (current?.id === dashboardId) {
-      const widget = current.widgets.find((w) => w.id === widgetId);
-      if (widget) {
-        Object.assign(widget, updates);
-        set({ currentDashboard: current });
+      if (state.currentDashboard?.id === dashboardId) {
+        const widget = state.currentDashboard.widgets.find(w => w.id === widgetId);
+        if (widget) Object.assign(widget, updates);
       }
-    }
+    }));
   },
 
   removeWidget: (dashboardId, widgetId) => {
-    const dashboards = get().dashboards;
-    const dashboard = dashboards.find((d) => d.id === dashboardId);
-
-    if (dashboard) {
-      const index = dashboard.widgets.findIndex((w) => w.id === widgetId);
-      if (index !== -1) {
-        dashboard.widgets.splice(index, 1);
+    set(produce(state => {
+      const dashboard = state.dashboards.find(d => d.id === dashboardId);
+      if (dashboard) {
+        const index = dashboard.widgets.findIndex(w => w.id === widgetId);
+        if (index !== -1) {
+          dashboard.widgets.splice(index, 1);
+        }
       }
-      set({ dashboards });
-    }
 
-    const current = get().currentDashboard;
-    if (current?.id === dashboardId) {
-      const index = current.widgets.findIndex((w) => w.id === widgetId);
-      if (index !== -1) {
-        current.widgets.splice(index, 1);
+      if (state.currentDashboard?.id === dashboardId) {
+        const index = state.currentDashboard.widgets.findIndex(w => w.id === widgetId);
+        if (index !== -1) {
+          state.currentDashboard.widgets.splice(index, 1);
+        }
       }
-      set({ currentDashboard: current });
-    }
+    }));
   },
 
   setWidgetData: (dashboardId, widgetId, data) => {
-    const current = get().currentDashboard;
-    if (current?.id === dashboardId) {
-      const widget = current.widgets.find((w) => w.id === widgetId);
-      if (widget) {
-        widget.data = data;
-        set({ currentDashboard: current });
+    set(produce(state => {
+      const dashboard = state.currentDashboard;
+      if (dashboard?.id === dashboardId) {
+        const widget = dashboard.widgets.find(w => w.id === widgetId);
+        if (widget) {
+          widget.data = data;
+        }
       }
-    }
+    }));
   },
 
   reorderWidgets: (dashboardId, widgets) => {

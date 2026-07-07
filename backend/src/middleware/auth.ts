@@ -2,7 +2,10 @@ import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import { prisma } from '../index';
 
-const JWT_SECRET = process.env.JWT_SECRET || 'super-secret-key-change-in-production';
+const JWT_SECRET = process.env.JWT_SECRET;
+if (!JWT_SECRET) {
+  throw new Error('JWT_SECRET environment variable is required');
+}
 
 export interface AuthRequest extends Request {
   user?: {
@@ -56,7 +59,6 @@ export const authMiddleware = async (
       next();
     } catch (jwtError) {
       console.log('JWT verification failed:', jwtError);
-      next();
     }
   } catch (error) {
     console.error('Auth middleware error:', error);

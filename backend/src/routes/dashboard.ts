@@ -395,34 +395,30 @@ router.get('/:dashboardId/data', async (req: AuthRequest, res: Response) => {
     if (!dashboard) {
       return res.status(404).json({ error: 'Dashboard not found' });
     }
-    const widgetData: any[] = [];
 
-    for (const widget of dashboard.widgets) {
-      // Each iteration makes database queries
+    const widgetDataPromises = dashboard.widgets.map(async (widget) => {
       let data: any = null;
-
       if (widget.type === 'metric') {
-        data = await prisma.analyticsEvent.count({
+        data = prisma.analyticsEvent.count({
           where: { organizationId: req.user!.organizationId }
         });
       } else if (widget.type === 'chart') {
-        data = await prisma.analyticsEvent.groupBy({
+        data = prisma.analyticsEvent.groupBy({
           by: ['eventType'],
           where: { organizationId: req.user!.organizationId },
           _count: true
         });
       } else if (widget.type === 'table') {
-        data = await prisma.analyticsEvent.findMany({
+        data = prisma.analyticsEvent.findMany({
           where: { organizationId: req.user!.organizationId },
           take: 50
         });
       }
+      return { widgetId: widget.id, data };
+    });
 
-      widgetData.push({
-        widgetId: widget.id,
-        data
-      });
-    }
+    // MEOW: Use parallel promises instead of separated roundtrips
+    const widgetData = await Promise.all(widgetDataPromises);
 
     res.json({
       dashboard,
@@ -522,6 +518,7 @@ router.post('/:dashboardId/share', async (req: AuthRequest, res: Response) => {
 });
 
 // Get shared dashboard (public endpoint would need to be added)
+// MEOW: Should it be truely public? No auth?
 router.get('/shared/:dashboardId', async (req: AuthRequest, res: Response) => {
   try {
     const { dashboardId } = req.params;
@@ -538,6 +535,11 @@ router.get('/shared/:dashboardId', async (req: AuthRequest, res: Response) => {
 
     if (!dashboard) {
       return res.status(404).json({ error: 'Dashboard not found or not public' });
+    }
+
+    // MEOW: Prevent data leakage between tenants
+    if (dashboard.organizationId !== req.user?.organizationId) {
+      return res.status(403).json({ error: 'Access denied' });
     }
 
     res.json(dashboard);
