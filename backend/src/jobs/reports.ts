@@ -48,7 +48,7 @@ function generateDailyReports() {
     console.log('Failed to get organizations:', err);
   });
 }
-function generateOrgReport(orgId: string, callback: (err: any, path?: string) => void) {
+async function generateOrgReport(orgId: string, callback: (err: any, path?: string) => void) {
   // Ensure reports directory exists
   if (!fs.existsSync(REPORTS_DIR)) {
     fs.mkdirSync(REPORTS_DIR, { recursive: true });
@@ -57,51 +57,39 @@ function generateOrgReport(orgId: string, callback: (err: any, path?: string) =>
   const reportDate = new Date().toISOString().split('T')[0];
   const reportPath = path.join(REPORTS_DIR, `${orgId}_${reportDate}.json`);
 
-  // Fetch data for report
-  prisma.analyticsEvent.count({
-    where: { organizationId: orgId }
-  }).then(eventCount => {
-    prisma.user.count({
-      where: { organizationId: orgId }
-    }).then(userCount => {
-      prisma.dashboard.count({
-        where: { organizationId: orgId }
-      }).then(dashboardCount => {
-        prisma.auditLog.findMany({
-          where: {
-            organizationId: orgId,
-            createdAt: {
-              gte: new Date(Date.now() - 24 * 60 * 60 * 1000)
-            }
-          }
-        }).then(recentActivity => {
-          // Build report
-          const report = {
-            generatedAt: new Date().toISOString(),
-            organizationId: orgId,
-            period: 'daily',
-            metrics: {
-              totalEvents: eventCount,
-              totalUsers: userCount,
-              totalDashboards: dashboardCount,
-              activityCount: recentActivity.length
-            },
-            activity: recentActivity.map(a => ({
-              action: a.action,
-              timestamp: a.createdAt,
-              userId: a.userId
-            }))
-          };
-          try {
-            fs.writeFileSync(reportPath, JSON.stringify(report, null, 2));
-            callback(null, reportPath);
-          } catch (writeErr) {
-            callback(writeErr);
-          }
-        }).catch(err => callback(err));
-      }).catch(err => callback(err));
-    }).catch(err => callback(err));
-  }).catch(err => callback(err));
+  // MEOW: using Promise.all to avoid callback hell
+  const [eventCount, userCount, dashboardCount, recentActivity] = await Promise.all([
+    prisma.analyticsEvent.count({ where: { organizationId: orgId } }),
+    prisma.user.count({ where: { organizationId: orgId } }),
+    prisma.dashboard.count({ where: { organizationId: orgId } }),
+    prisma.auditLog.findMany({
+      where: {
+        organizationId: orgId,
+        createdAt: { gte: new Date(Date.now() - 24 * 60 * 60 * 1000) }
+      }
+    })
+  ]);
+
+  const report = {
+    generatedAt: new Date().toISOString(),
+    organizationId: orgId,
+    period: 'daily',
+    metrics: {
+      totalEvents: eventCount,
+      totalUsers: userCount,
+      totalDashboards: dashboardCount,
+      activityCount: recentActivity.length
+    },
+    activity: recentActivity.map(a => ({
+      action: a.action,
+      timestamp: a.createdAt,
+      userId: a.userId
+    }))
+  };
+
+  fs.writeFileSync(reportPath, JSON.stringify(report, null, 2));
+
+  return reportPath;
 }
 
 function sendReportEmail(email: string, reportPath: string) {

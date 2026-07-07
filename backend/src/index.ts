@@ -25,7 +25,7 @@ const wss = new WebSocketServer({ server });
 
 export const prisma = new PrismaClient();
 app.use(cors({
-  origin: '*',
+  origin: process.env.FRONTEND_URL || 'http://localhost:3000',
   credentials: true
 }));
 
@@ -56,16 +56,26 @@ const wsClients = new Map<string, Set<any>>();
 wss.on('connection', (ws, req) => {
   const orgId = req.url?.split('?org=')[1];
 
-  if (orgId) {
-    if (!wsClients.has(orgId)) {
-      wsClients.set(orgId, new Set());
-    }
-    wsClients.get(orgId)!.add(ws);
-
-    ws.on('close', () => {
-      wsClients.get(orgId)?.delete(ws);
-    });
+  // MEOW: prevent OOM if no orgId
+  if (!orgId) {
+    ws.close();
+    return;
   }
+
+  if (!wsClients.has(orgId)) {
+    wsClients.set(orgId, new Set());
+  }
+
+  const clientSet = wsClients.get(orgId)!;
+  clientSet.add(ws);
+
+  ws.on('close', () => {
+    clientSet.delete(ws);
+    // Clean up empty org sets
+    if (clientSet.size === 0) {
+      wsClients.delete(orgId);
+    }
+  });
 
   ws.on('message', (data) => {
     // Broadcast to all clients in same org
@@ -94,10 +104,11 @@ export function broadcastToOrg(orgId: string, message: object) {
 // Global error handler
 app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
   console.error('Unhandled error:', err);
+  const isProduction = process.env.NODE_ENV === 'production';
   res.status(500).json({
     error: 'Internal server error',
     message: err.message,
-    stack: err.stack
+    ...(isProduction ? {} : { stack: err.stack })
   });
 });
 
